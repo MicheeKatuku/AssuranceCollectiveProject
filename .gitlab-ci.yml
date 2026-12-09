@@ -1,0 +1,91 @@
+# Pipeline GitLab CI : même structure que .github/workflows/e2e.yml et azure-pipelines.yml (voir docs/ci-cd.md).
+#   verify  : lint, format, types, traçabilité, audit, collecte des tests. À chaque MR et sur la branche par défaut.
+#   test    : campagne Playwright contre le portail. LANCEMENT MANUEL UNIQUEMENT (Build > Pipelines > Run pipeline).
+#   report  : rapport Allure et seuil de qualité.
+#
+# La cible est un portail réel avec un compte réel : jamais de campagne sur push, sur MR ni planifiée.
+# Aucune publication sur GitLab Pages : le rapport peut contenir des captures de l'espace membre.
+#
+# Variables CI/CD (Settings > CI/CD > Variables, « Masked » et « Protected ») :
+#   AC_USERNAME, AC_PASSWORD, AC_CONTRACT_ID   facultatives : absentes, les cas connectés sont ignorés
+# Au lancement manuel : BROWSERS, AC_ENVIRONMENT (production | recette), GREP.
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+stages: [verify, test, report]
+
+variables:
+  CI: 'true'
+  BROWSERS:
+    value: edge
+    description: Navigateurs (edge, chromium, firefox, safari ; Edge est prioritaire)
+  AC_ENVIRONMENT:
+    value: production
+    options: [production, recette]
+    description: Les cas @recette-uniquement ne s'exécutent qu'en recette
+  GREP:
+    value: ''
+    description: Filtre optionnel (@smoke, @connexion, TC-AC-CNX-005…)
+  # Données personnelles à l'écran : capture seulement à l'étape qui échoue, ni trace ni vidéo.
+  STEP_SCREENSHOTS: failure
+  npm_config_cache: $CI_PROJECT_DIR/.npm
+
+default:
+  # Image officielle Playwright : sa version DOIT suivre celle de @playwright/test.
+  image: mcr.microsoft.com/playwright:v1.65.2-noble
+  interruptible: true
+  cache:
+    key:
+      files: [package-lock.json]
+    paths: [.npm/]
+    policy: pull-push
+  before_script:
+    - npm ci --prefer-offline --no-audit
+
+qualite:
+  stage: verify
+  script:
+    - npm run ci:verify
+    - npm audit --audit-level=high
+    - npm run test:list
+
+e2e:
+  stage: test
+  needs: [qualite]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+  # Un seul job, un seul worker : un seul compte membre, jamais deux sessions simultanées.
+  script:
+    - npm run build
+    - cd projects/assurance-collective
+    # Edge n'est pas dans l'image : il s'installe depuis le dépôt de Microsoft.
+    - npm run browsers:install
+    - npx playwright test ${GREP:+--grep "$GREP"}
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths:
+      - projects/assurance-collective/allure-results/
+    reports:
+      junit: projects/assurance-collective/reports/junit/results.xml
+
+allure:
+  stage: report
+  needs: [e2e]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+      when: always
+  script:
+    - cd projects/assurance-collective
+    - npm run report
+    - npx allure quality-gate ./allure-results --max-failures 0
+  artifacts:
+    when: always
+    expire_in: 7 days
+    expose_as: Rapport Allure
+    paths:
+      - projects/assurance-collective/allure-report/

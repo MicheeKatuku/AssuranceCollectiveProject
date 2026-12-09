@@ -1,0 +1,109 @@
+# Deux usages, deux déclencheurs (voir docs/ci-cd.md) :
+#   - à chaque push sur main et à chaque PR : qualité statique seulement (lint, format, types, traçabilité,
+#     audit, collecte des tests). Aucun accès au portail.
+#   - lancement MANUEL (Actions › Tests E2E › Run workflow) : campagne Playwright contre le portail.
+# Portail réel, compte réel : jamais de campagne automatique ni planifiée. GitLab, Jenkins et Azure suivent la même règle.
+name: Tests E2E
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      browsers:
+        description: Navigateurs, séparés par des virgules (edge, chromium, firefox, safari)
+        default: edge
+      environment:
+        description: Environnement ciblé (les cas @recette-uniquement ne s'exécutent qu'en recette)
+        type: choice
+        options: [production, recette]
+        default: production
+      grep:
+        description: Filtre optionnel (ex. @smoke, @connexion, TC-AC-CNX-005)
+        default: ''
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+# Moindre privilège : chaque job ne reçoit que ce dont il a besoin.
+permissions:
+  contents: read
+
+env:
+  CI: 'true'
+
+jobs:
+  quality:
+    name: Qualité (lint, format, types, traçabilité, audit, collecte)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run ci:verify
+      - name: Audit des dépendances (vulnérabilités élevées ou critiques)
+        run: npm audit --audit-level=high
+      - name: Collecte des tests, sans exécution
+        run: npm run test:list
+
+  campaign:
+    name: Campagne Assurance collective
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      # Image officielle : navigateurs et dépendances système déjà installés.
+      # Sa version DOIT suivre celle de @playwright/test (Dependabot ne la met pas à jour seul).
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
+      options: --ipc=host
+    env:
+      # Firefox refuse de démarrer si HOME n'appartient pas à l'utilisateur du conteneur.
+      HOME: /root
+      BROWSERS: ${{ inputs.browsers }}
+      AC_ENVIRONMENT: ${{ inputs.environment }}
+      # Entrée utilisateur transmise par variable, jamais interpolée dans le script (injection de commande).
+      GREP: ${{ inputs.grep }}
+      # Secrets du dépôt (Settings › Secrets and variables › Actions). Absents : les cas connectés sont ignorés.
+      AC_USERNAME: ${{ secrets.AC_USERNAME }}
+      AC_PASSWORD: ${{ secrets.AC_PASSWORD }}
+      AC_CONTRACT_ID: ${{ secrets.AC_CONTRACT_ID }}
+      # Données personnelles à l'écran : capture seulement à l'étape qui échoue, ni trace ni vidéo.
+      STEP_SCREENSHOTS: failure
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: npm-${{ hashFiles('package-lock.json') }}
+      - run: npm ci
+      - run: npm run build
+      # Edge n'est pas dans l'image : il s'installe depuis le dépôt de Microsoft (Chromium, Firefox, WebKit y sont déjà).
+      - name: Navigateurs de la campagne
+        run: npm run browsers:install -w @qa/assurance-collective
+      # Un seul job, un seul worker : un seul compte membre, jamais deux sessions simultanées.
+      - name: Tests Playwright
+        working-directory: projects/assurance-collective
+        run: npx playwright test ${GREP:+--grep "$GREP"}
+      - name: Génération du rapport Allure
+        if: ${{ !cancelled() }}
+        working-directory: projects/assurance-collective
+        run: npm run report
+      - name: Seuil de qualité Allure (aucun échec)
+        working-directory: projects/assurance-collective
+        run: npx allure quality-gate ./allure-results --max-failures 0
+      # Le rapport peut contenir des captures de l'espace membre : artefact privé au dépôt, conservé 7 jours,
+      # jamais publié sur GitHub Pages.
+      - name: Rapport Allure (artefact)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: allure-report
+          path: projects/assurance-collective/allure-report
+          retention-days: 7

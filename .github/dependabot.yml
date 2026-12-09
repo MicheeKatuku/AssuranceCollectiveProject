@@ -1,0 +1,36 @@
+# Mises à jour automatiques des dépendances, regroupées pour limiter le bruit des PR.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # Playwright et son image Docker doivent avancer ensemble : dans la même PR, mettre à jour
+      # mcr.microsoft.com/playwright:vX.Y.Z (e2e.yml, .gitlab-ci.yml, Jenkinsfile) et les deux lignes de
+      # ci/playwright-edge.Dockerfile. Procédure : docs/ci-cd.md, « Mettre à jour Playwright ».
+      playwright:
+        patterns: ['@playwright/*', 'playwright', 'playwright-core']
+      allure:
+        patterns: ['allure', 'allure-*']
+      lint-format:
+        patterns: ['eslint', 'eslint-*', '@eslint/*', 'typescript-eslint', 'prettier']
+      runtime:
+        patterns: ['zod', 'dotenv', 'cross-env', '@types/node']
+    ignore:
+      # typescript-eslint n'accepte que typescript < 6.1 : montée de version mineure à faire à la main.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-minor', 'version-update:semver-major']
+      # Les déclarations de Node suivent la version majeure réellement exécutée (.nvmrc : 22).
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']

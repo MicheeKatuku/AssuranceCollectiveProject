@@ -1,0 +1,47 @@
+{
+  "name": "assurance-collective",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Automatisation des tests de l'Espace Client d'assurance collective (connexion clients.ia.ca, espace membre) : Playwright + TypeScript, harnais @qa/core séparé du projet, data-driven, rapports Allure, agents IA via MCP.",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*",
+    "projects/*"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "npm run build -w @qa/core",
+    "typecheck": "npm run build && npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test -w @qa/assurance-collective --",
+    "test:smoke": "npm run test:smoke -w @qa/assurance-collective --",
+    "test:private": "npm run test:private -w @qa/assurance-collective --",
+    "test:list": "npm run test:list -w @qa/assurance-collective --",
+    "check:traceability": "npm run check:traceability --workspaces --if-present",
+    "browsers:install": "npm run build && npm run browsers:install -w @qa/assurance-collective --",
+    "report": "npm run report -w @qa/assurance-collective",
+    "report:open": "npm run report:open -w @qa/assurance-collective",
+    "ci:verify": "npm run lint && npm run format:check && npm run typecheck && npm run check:traceability"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.2",
+    "@types/node": "^22.20.7",
+    "allure": "^3.33.0",
+    "allure-js-commons": "^3.16.0",
+    "allure-playwright": "^3.16.0",
+    "eslint": "^10.16.0",
+    "eslint-plugin-playwright": "^2.12.2",
+    "prettier": "^3.10.2",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0"
+  },
+  "overrides": {
+    "glob@^13.0.5": "14.0.8"
+  }
+}

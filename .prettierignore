@@ -1,0 +1,9 @@
+node_modules
+dist
+package-lock.json
+**/allure-results
+**/allure-report
+**/allure-history
+**/test-results
+**/reports
+*.png
